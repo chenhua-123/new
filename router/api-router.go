@@ -183,12 +183,56 @@ func SetApiRouter(router *gin.Engine) {
 		{
 			redemptionRoute.GET("/", controller.GetAllRedemptions)
 			redemptionRoute.GET("/search", controller.SearchRedemptions)
+			redemptionRoute.GET("/export", controller.ExportRedemptions)
 			redemptionRoute.GET("/:id", controller.GetRedemption)
 			redemptionRoute.POST("/", controller.AddRedemption)
 			redemptionRoute.PUT("/", controller.UpdateRedemption)
 			redemptionRoute.DELETE("/invalid", controller.DeleteInvalidRedemption)
 			redemptionRoute.DELETE("/:id", controller.DeleteRedemption)
 		}
+
+	// 商品路由
+	productRoute := apiRouter.Group("/product")
+	{
+		// 普通用户可以查看商品列表
+		productRoute.GET("/", middleware.TryUserAuth(), controller.GetAllProducts)
+		productRoute.GET("/search", middleware.TryUserAuth(), controller.SearchProducts)
+		productRoute.GET("/:id", middleware.TryUserAuth(), controller.GetProduct)
+
+		// 购买商品需要登录
+		productRoute.POST("/purchase", middleware.UserAuth(), middleware.CriticalRateLimit(), controller.PurchaseProduct)
+
+		// 管理商品需要管理员权限
+		adminProductRoute := productRoute.Group("/")
+		adminProductRoute.Use(middleware.AdminAuth())
+		{
+			adminProductRoute.POST("/", controller.AddProduct)
+			adminProductRoute.PUT("/", controller.UpdateProduct)
+			adminProductRoute.DELETE("/:id", controller.DeleteProduct)
+		}
+	}
+
+	// 商品订单路由
+	productOrderRoute := apiRouter.Group("/product_order")
+	{
+		// 创建订单（公开）
+		productOrderRoute.POST("/create", middleware.CriticalRateLimit(), controller.CreateProductOrder)
+		// 获取订单状态（公开）
+		productOrderRoute.GET("/status", controller.GetProductOrderStatus)
+		// 获取兑换码（公开）
+		productOrderRoute.GET("/redemption_code", controller.GetProductOrderRedemptionCode)
+		// 请求支付
+		productOrderRoute.POST("/payment", middleware.CriticalRateLimit(), controller.RequestProductPayment)
+
+		// 管理员功能
+		adminOrderRoute := productOrderRoute.Group("/")
+		adminOrderRoute.Use(middleware.AdminAuth())
+		{
+			adminOrderRoute.GET("/", controller.GetAllProductOrders)
+			adminOrderRoute.GET("/search", controller.SearchProductOrders)
+			adminOrderRoute.POST("/complete", controller.ManualCompleteProductOrder)
+		}
+	}
 		logRoute := apiRouter.Group("/log")
 		logRoute.GET("/", middleware.AdminAuth(), controller.GetAllLogs)
 		logRoute.DELETE("/", middleware.AdminAuth(), controller.DeleteHistoryLogs)
