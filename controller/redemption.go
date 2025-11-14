@@ -193,3 +193,61 @@ func validateExpiredTime(expired int64) error {
 	}
 	return nil
 }
+
+// ExportRedemptions 导出兑换码
+func ExportRedemptions(c *gin.Context) {
+	format := c.Query("format") // csv or json
+	if format == "" {
+		format = "csv"
+	}
+
+	// 获取所有未使用的兑换码
+	var redemptions []*model.Redemption
+	err := model.DB.Where("status = ?", common.RedemptionCodeStatusEnabled).Find(&redemptions).Error
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+
+	if format == "json" {
+		c.JSON(http.StatusOK, gin.H{
+			"success": true,
+			"message": "",
+			"data":    redemptions,
+		})
+		return
+	}
+
+	// 导出为CSV
+	c.Header("Content-Type", "text/csv")
+	c.Header("Content-Disposition", "attachment; filename=redemptions.csv")
+
+	// 写入CSV头
+	c.Writer.Write([]byte("\xEF\xBB\xBF")) // UTF-8 BOM
+	c.Writer.Write([]byte("ID,名称,兑换码,额度,状态,创建时间,过期时间\n"))
+
+	for _, r := range redemptions {
+		statusStr := "已使用"
+		if r.Status == common.RedemptionCodeStatusEnabled {
+			statusStr = "未使用"
+		} else if r.Status == common.RedemptionCodeStatusDisabled {
+			statusStr = "已禁用"
+		}
+
+		expiredTimeStr := "永久有效"
+		if r.ExpiredTime != 0 {
+			expiredTimeStr = common.TimeFormat(r.ExpiredTime)
+		}
+
+		line := fmt.Sprintf("%d,%s,%s,%d,%s,%s,%s\n",
+			r.Id,
+			r.Name,
+			r.Key,
+			r.Quota,
+			statusStr,
+			common.TimeFormat(r.CreatedTime),
+			expiredTimeStr,
+		)
+		c.Writer.Write([]byte(line))
+	}
+}
